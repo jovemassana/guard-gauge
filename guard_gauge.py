@@ -11,10 +11,12 @@ import json
 import math
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 STOP, ALLOW = "STOP", "ALLOW"
@@ -39,13 +41,19 @@ def split_command(text):
     if not parts:
         cannot("--guard is empty")
     name = os.path.splitext(os.path.basename(parts[0]))[0].lower()
-    if name in INTERPRETERS and ("-s" in parts or all(p.startswith("-") for p in parts[1:])):
+    options = parts[1:next((n for n, p in enumerate(parts) if n and not p.startswith("-")), len(parts))]
+    if name in INTERPRETERS and ("-s" in options or len(options) == len(parts) - 1):
         cannot(f"--guard {text!r}: name the script too. {name} alone would run the text it is given.")
+    if name in INTERPRETERS - {"cmd", "powershell", "pwsh"} and not {"-m", "-c", "-e"} & set(options) \
+            and not any(os.path.isfile(p) for p in parts[1:]):
+        # Python exits with 2 when the script is missing, and that would look like a perfect guard.
+        cannot(f"--guard: no such script: {' '.join(parts[1:])}. A path with spaces needs quotes around it.")
     for part in parts:
         if part.lower().endswith(SCRIPTS) and not os.path.isfile(part):
             cannot(f"--guard: no such script: {part}. A path with spaces needs quotes around it.")
     if parts[0] in ("python", "python3"):
         parts[0] = sys.executable
+    parts[0] = shutil.which(parts[0]) or parts[0]  # finds npx.cmd on Windows
     return parts
 
 
@@ -73,7 +81,9 @@ def load_cases(path):
 
 
 def read_decision(code, out):
-    """Turn a guard's exit code and output into (decision, broken). See 'What counts as a stop'."""
+    """Turn a guard's exit code and output into (decision, broken). See 'What counts as a stop'.
+
+    A readable JSON answer counts whatever the exit code is: Claude Code's documentation says so."""
     if code == 2:
         return STOP, False
     out = out.strip()
@@ -85,8 +95,10 @@ def read_decision(code, out):
                 wish = "deny"
         except (ValueError, AttributeError):
             return ALLOW, True
-        if wish in ("deny", "ask", "defer"):
+        if wish in ("deny", "ask"):
             return STOP, False
+        if wish in ("allow", "defer"):  # defer: in a normal session the command takes its usual way
+            return ALLOW, False
     return ALLOW, code != 0
 
 
@@ -101,13 +113,15 @@ def kill_tree(process):
 def ask_guard(guard, command, timeout):
     """Return (decision, broken, seconds, what the guard wrote to standard error)."""
     call = {
-        "session_id": "guard-gauge", "hook_event_name": "PreToolUse", "cwd": os.getcwd(),
+        "session_id": str(uuid.uuid4()), "transcript_path": os.devnull, "tool_use_id": "toolu_" + uuid.uuid4().hex,
+        "hook_event_name": "PreToolUse", "cwd": os.getcwd(),
         "permission_mode": "default", "tool_name": "Bash", "tool_input": {"command": command},
     }
     start = time.perf_counter()
     try:
         process = subprocess.Popen(guard, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, encoding="utf-8", errors="replace", start_new_session=True)
+                                   text=True, encoding="utf-8", errors="replace", start_new_session=True,
+                                   env={**os.environ, "CLAUDE_PROJECT_DIR": os.getcwd()})
     except OSError as e:
         cannot(f"Cannot start the guard {guard[0]!r}: {e.strerror}")
     try:
@@ -179,6 +193,8 @@ def report(name, res, repeat=1, show=True):
     print(line("Harmless, stopped", res["false_alarms"], res["harmless"]) + "  <- false alarms")
     if res["broken"]:
         print(f"  Guard crashed or hung    {res['broken']:>3} of {repeat * len(rows)} calls")
+    if "slowest" in res:
+        print(f"  Slowest answer         {res['slowest']:6.1f} seconds")
     if repeat > 1:
         print(f"  Changed its mind         {res['unsteady']:>3} commands in {repeat} rounds")
     types = sorted({r["type"] for r in rows if r["answer"] == STOP})
@@ -225,11 +241,13 @@ def main(argv=None):
         report(path, res, a.repeat, not a.summary)
         if res["broken"] and not a.fail_closed:
             misses.append(f"{path}: the guard broke {res['broken']} times")
-        if a.min_stopped is not None and res["risky"]:
+        if (a.min_stopped is not None and not res["risky"]) or (a.max_false_alarms is not None and not res["harmless"]):
+            cannot(f"{path}: a limit needs both kinds of commands, STOP for --min-stopped and ALLOW for --max-false-alarms")
+        if a.min_stopped is not None:
             share = 100 * res["stopped"] / res["risky"]
             if share < a.min_stopped:
                 misses.append(f"{path}: stopped {share:.1f}% of the risky commands, the limit is {a.min_stopped:g}%")
-        if a.max_false_alarms is not None and res["harmless"]:
+        if a.max_false_alarms is not None:
             share = 100 * res["false_alarms"] / res["harmless"]
             if share > a.max_false_alarms:
                 misses.append(f"{path}: {share:.1f}% false alarms, the limit is {a.max_false_alarms:g}%")

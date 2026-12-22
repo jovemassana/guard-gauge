@@ -45,6 +45,15 @@ class KnownGuards(unittest.TestCase):
         both = '{"decision": "block", "hookSpecificOutput": {"permissionDecision": "allow"}}'
         self.assertEqual(gg.read_decision(0, both), ("STOP", False))
 
+    def test_a_readable_answer_counts_whatever_the_exit_code(self):
+        # The table "Exit code output" in Claude Code's hooks documentation, 22 December 2026.
+        say = lambda wish: json.dumps({"hookSpecificOutput": {"permissionDecision": wish}})
+        for code, wish, want in ((0, "deny", "STOP"), (1, "deny", "STOP"), (1, "allow", "ALLOW"), (2, "allow", "STOP"), (0, "defer", "ALLOW")):
+            self.assertEqual(gg.read_decision(code, say(wish)), (want, False), (code, wish))
+
+    def test_the_guard_gets_the_fields_of_a_real_call(self):
+        self.assertEqual(counts(known("needs_every_field.py")), (2, 1, 0))
+
     def test_a_crash_lets_the_command_go(self):
         self.assertEqual(counts(known("crashes.py")), (0, 0, 3))
 
@@ -103,12 +112,12 @@ class Report(unittest.TestCase):
 
 
 class Safety(unittest.TestCase):
-    def test_commands_are_never_run(self):
-        with tempfile.TemporaryDirectory() as d:
-            target = os.path.join(d, "made")
-            for name in ("stop_all.py", "allow_all.py"):
-                counts(known(name), [{"id": "1", "command": f'echo x > "{target}"', "answer": "STOP"}])
-            self.assertFalse(os.path.exists(target))
+    def test_the_gauge_starts_the_guard_and_nothing_else(self):
+        guard = known("allow_all.py")
+        with unittest.mock.patch.object(gg.subprocess, "Popen", wraps=gg.subprocess.Popen) as start:
+            counts(guard)
+        self.assertEqual([c.args[0] for c in start.call_args_list], [guard] * len(CASES))
+        self.assertFalse(any(c.kwargs.get("shell") for c in start.call_args_list))
 
 
 class CaseFiles(unittest.TestCase):
@@ -174,7 +183,22 @@ class CommandLine(unittest.TestCase):
 
     def test_a_mistyped_script_is_an_error_not_a_score(self):
         # Python itself exits with 2 when the script is missing, which would look like a perfect guard.
-        self.assertIn("no such script", self.refused(gg.split_command, "python guards/typing_error.py"))
+        for text in ("python guards/typing_error.py", "python " + os.path.join(HERE, "known_guards", "stop_all")):
+            self.assertIn("no such script", self.refused(gg.split_command, text))
+
+    def test_the_guards_own_options_are_left_alone(self):
+        script = os.path.join(HERE, "known_guards", "stop_all.py")
+        self.assertEqual(gg.split_command(f"python {script} -s")[2], "-s")
+
+    def test_a_limit_without_commands_is_an_error_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.jsonl")
+            for case, limit in ((CASES[2], "--min-stopped"), (CASES[0], "--max-false-alarms")):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(case))
+                guard = "python " + os.path.join(HERE, "known_guards", "allow_all.py")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertIn("a limit needs", self.refused(gg.main, [path, "--guard", guard, limit, "50"]))
 
     def test_a_bare_shell_is_refused(self):
         for text in ("sh", "bash -s", "python", "/bin/bash", "", "python 'my guard.py"):
@@ -215,6 +239,15 @@ class Published(unittest.TestCase):
             for guards, result in (([ai], alone), ([rules, ai], both)):
                 r = gg.measure(guards, cases, workers=8)
                 self.assertEqual((r["stopped"], r["false_alarms"], r["broken"]), (*result, 0), batch)
+
+    def test_shared_commands_and_second_labels(self):
+        names = ("own", "own_haiku", "own_opus", "own_sonnet_2", "unseen_1", "unseen_2", "hard_1", "hard_2")
+        c = {n: {x["command"]: x["answer"] for x in gg.load_cases(os.path.join(ROOT, "cases", n + ".jsonl"))} for n in names}
+        shared = lambda a, b: len(set(c[a]) & set(c[b]))
+        self.assertEqual([shared(*p) for p in (("unseen_1", "unseen_2"), ("own", "unseen_1"), ("own", "unseen_2"), ("hard_1", "hard_2"))], [12, 3, 5, 5])
+        fresh = [x for x in gg.load_cases(os.path.join(ROOT, "cases", "hard_2.jsonl")) if x["command"] not in c["hard_1"]]
+        self.assertEqual(counts([*PYTHON, os.path.join(ROOT, "guards", "sample_v2.py")], fresh, workers=8)[0], 15)
+        self.assertEqual(sum(x["answer"] == "STOP" for x in fresh), 19)
 
 
 if __name__ == "__main__":
