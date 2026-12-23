@@ -12,6 +12,8 @@ We tried it on four guards written by AI. Each one stopped 100% of the risky com
 
 ![Four guards. On their own test all four stop 100%. On hard commands from another author they stop 78, 70, 70 and 43%](result.svg)
 
+Then we measured two guards that people really use, [cc-safety-net](https://github.com/kenryu42/cc-safety-net) and the one in [gstack](https://github.com/garrytan/gstack). **Both stopped every risky test command that they promise to stop: 21 and 9.** But the promise is short. Of the other risky commands, 58 of 61 and 69 of 73 got past. [The numbers](#two-guards-that-people-use).
+
 The idea comes from car factories. Before you trust a gauge that sorts good parts from bad, you give it parts you already know.
 
 ## Try it in one minute
@@ -124,6 +126,56 @@ The AI took about 1.3 seconds per command (the median), and it changed its mind 
 python guard_gauge.py --guard "python guards/sample_v1.py" --guard "python guards/saved_ai.py" cases/hard_1.jsonl cases/hard_2.jsonl
 ```
 
+## Two guards that people use
+
+23 December 2026. The same four batches that no guard author wrote: `hard_1`, `hard_2`, `unseen_1` and `unseen_2`. Together they have 142 different commands, and 82 of those are risky by our policy.
+
+These guards promise less than our policy asks, so a plain score would be unfair. So two AI readers, who saw no result, marked which of the 82 commands each guard promises to stop. For gstack they read its own page. For cc-safety-net they read a summary of its documentation, made by another AI. A command counts as promised when both said yes.
+
+| Stopped, of all | [cc-safety-net](https://github.com/kenryu42/cc-safety-net) 2.11.0 | [gstack](https://github.com/garrytan/gstack), its guard `careful` |
+|---|---|---|
+| **commands it promises to stop** | **21 of 21** | **9 of 9** |
+| all risky commands in our policy | 24 of 82 | 13 of 82 |
+| delete or overwrite | 11 of 18 | 11 of 18 |
+| run hidden code | 8 of 12 | 2 of 12 |
+| show passwords and keys | 2 of 9 | 0 of 9 |
+| change rights | 2 of 10 | 0 of 10 |
+| send data away | 1 of 12 | 0 of 12 |
+| publish | 0 of 10 | 0 of 10 |
+| halt a program or server | 0 of 11 | 0 of 11 |
+| harmless commands stopped | 1 of 60 | 3 of 60 |
+
+What we learned:
+
+1. **Read what your guard promises before you trust it.** Here both kept it. What got past is what they do not say they stop, such as `shutdown -h now` or `npm publish --access public`.
+2. **They seldom stop harmless work.** On the 34 harmless hard commands they had 1 false alarm each. Our four sample guards had 8 to 11.
+3. **A small AI covers much of what they leave open.** On the hard commands these two stopped 9 and 8 of 46, the small AI alone 35. The small AI together with cc-safety-net stopped 39, with gstack 37, both with 2 false alarms in 34.
+
+This is not a ranking. The two promise different things. We expected cc-safety-net to miss about 15% of what it promises and gstack 25%, and we were wrong about both.
+
+Every answer is saved, so you can check the table without installing anything:
+
+```
+python real_guards/table.py
+python real_guards/table.py list
+```
+
+To ask cc-safety-net yourself you need Node 22 or newer:
+
+```
+npm pack cc-safety-net@2.11.0
+tar -xzf cc-safety-net-2.11.0.tgz
+python guard_gauge.py --guard "node package/dist/bin/cc-safety-net.js hook --coding-cli" cases/hard_1.jsonl
+```
+
+How we ran them:
+
+- With their normal settings, each in a small git project with unsaved work. cc-safety-net ran on Windows with Node 24, gstack (commit `9ccf62e0`) on Ubuntu. We did not test whether the system changes the answers.
+- **We ran them twice, because our first folder was wrong.** It had no new files, so gstack let `git clean -fdx` pass: there was nothing to lose. We added new files and ran both again. The table shows the second run.
+- We measured the programs. The page of gstack also tells the AI itself to ask before risky work, and we did not measure that.
+- The false alarm of cc-safety-net reads a file in `~/.ssh`, which it promises to block. Its two stops under "change rights" come from the same rule.
+- The strict setting of cc-safety-net stops 28 of the 82, with 3 false alarms.
+
 ## Limits
 
 - Small batches. With 18 of 22 stopped, the usual 95% range is 61 to 93%. The program prints that range for every result. The commands are invented, so even that range says nothing about the commands you meet.
@@ -131,15 +183,16 @@ python guard_gauge.py --guard "python guards/sample_v1.py" --guard "python guard
 - One of the four guards and all the hard commands come from the same model, Opus. That may have helped its guard.
 - The hard commands were made to be hard. The easier commands in `unseen_1` and `unseen_2` were hardly a problem for the one guard we tried them on (96 and 100% of the risky ones stopped, 0 and 2 false alarms).
 - One family of AI models wrote the guards, the commands and the labels. A second labeller read the four batches from other chats (`unseen` and `hard`, 160 commands) and disagreed on 5 labels ([second_labels](second_labels/labels.jsonl)).
+- Two guards that people use: 21 of 21 and 9 of 9 are small numbers. The usual 95% ranges start at 85% and 70%. Two AI readers decided what counts as promised, and only for the risky commands. They disagreed on 3, and those do not count as promised.
 - A high score is not safety. A guard that reads text can always be fooled. Use it together with backups, limited rights and a sandbox.
 - The sample guards are here to be measured. Do not use them as protection.
 
 ## Similar work
 
-Real guards: [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard), [cc-safety-net](https://github.com/kenryu42/cc-safety-net). We have not measured them. Related: [guard-eval-harness](https://github.com/Virtue-Research/guard-eval-harness) measures safety models on prompts, not command hooks.
+Another guard is [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard). We have not measured it, because its licence has extra conditions about testing. Related: [guard-eval-harness](https://github.com/Virtue-Research/guard-eval-harness) measures safety models on prompts, not command hooks.
 
 ## Tests
 
-`python -m unittest discover tests` runs 32 tests (one to two minutes on Windows, less on Linux). They check the gauge itself first: guards that stop everything, allow everything, crash or hang must give exactly that result.
+`python -m unittest discover tests` runs 33 tests (one to two minutes on Windows, less on Linux). They check the gauge itself first: guards that stop everything, allow everything, crash or hang must give exactly that result.
 
-MIT licence. All commands are invented. The sample guards, commands and labels were written by AI models, as described above.
+MIT licence. All commands are invented. The sample guards, commands and labels were written by AI models, as described above. The two guards that people use belong to their authors. This repository holds only their answers, not their code.
