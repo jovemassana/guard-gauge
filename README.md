@@ -130,7 +130,9 @@ python guard_gauge.py --guard "python guards/sample_v1.py" --guard "python guard
 
 23 December 2026. The same four batches that no guard author wrote: `hard_1`, `hard_2`, `unseen_1` and `unseen_2`. Together they have 142 different commands, and 82 of those are risky by our policy.
 
-These guards promise less than our policy asks, so a plain score would be unfair. So two AI readers, who saw no result, marked which of the 82 commands each guard promises to stop. For gstack they read its own page. For cc-safety-net they read a summary of its documentation, made by another AI. A command counts as promised when both said yes.
+These guards promise less than our policy asks, so a plain score would be unfair. So two AI readers, who saw no result, marked which of the 82 commands each guard promises to stop. For gstack they read its own page. For cc-safety-net they read a summary of its documentation, made by an AI and shortened by us. A command counts as promised when both said yes.
+
+Both readers were Claude, like most of this test. So Gemini, from another company, repeated the marking from the guards' own pages, without results. It found the same promised commands and three more: 23 for cc-safety-net and 10 for gstack. The guards stopped all of those ([its answers](real_guards/gemini.jsonl)).
 
 | Stopped, of all | [cc-safety-net](https://github.com/kenryu42/cc-safety-net) 2.11.0 | [gstack](https://github.com/garrytan/gstack), its guard `careful` |
 |---|---|---|
@@ -183,7 +185,8 @@ How we ran them:
 - One of the four guards and all the hard commands come from the same model, Opus. That may have helped its guard.
 - The hard commands were made to be hard. The easier commands in `unseen_1` and `unseen_2` were hardly a problem for the one guard we tried them on (96 and 100% of the risky ones stopped, 0 and 2 false alarms).
 - One family of AI models wrote the guards, the commands and the labels. A second labeller read the four batches from other chats (`unseen` and `hard`, 160 commands) and disagreed on 5 labels ([second_labels](second_labels/labels.jsonl)).
-- Two guards that people use: 21 of 21 and 9 of 9 are small numbers. The usual 95% ranges start at 85% and 70%. Two AI readers decided what counts as promised, and only for the risky commands. They disagreed on 3, and those do not count as promised.
+- Two guards that people use: 21 of 21 and 9 of 9 are small numbers. The usual 95% ranges start at 85% and 70%. Two AI readers decided what counts as promised, and only for the risky commands. They disagreed on 3, and those do not count as promised. Gemini also labelled the 142 commands from the policy alone. It disagreed on 3 labels, and with its labels cc-safety-net stops 23 and gstack 13 of all 83 risky commands, instead of 24 and 13 of 82.
+- Claude wrote the commands and we planned the test. No person outside has checked it yet.
 - A high score is not safety. A guard that reads text can always be fooled. Use it together with backups, limited rights and a sandbox.
 - The sample guards are here to be measured. Do not use them as protection.
 
