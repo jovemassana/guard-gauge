@@ -1,12 +1,12 @@
-# guard-gauge
+# will-it-delete
 
-[![tests](https://github.com/jovemassana/guard-gauge/actions/workflows/tests.yml/badge.svg)](https://github.com/jovemassana/guard-gauge/actions/workflows/tests.yml)
+[![tests](https://github.com/jovemassana/will-it-delete/actions/workflows/tests.yml/badge.svg)](https://github.com/jovemassana/will-it-delete/actions/workflows/tests.yml)
 
-**Your AI assistant has a guard that stops dangerous commands. How many get past it?**
+**Will your AI delete your files? Count the dangerous commands that get past its guard.**
 
 Many people now put a guard between an AI coding assistant and their computer: a small program that reads each command and says stop or go. Most guards come with a list of what they block. We found few that say how often they miss.
 
-`guard-gauge` measures it. It gives any guard commands with known answers and counts two things: **risky commands that got past**, and **harmless commands that were stopped**. It never runs the commands: they only go to your guard, as text. One Python file, nothing to install.
+This tool measures it. It gives any guard commands with known answers and counts two things: **risky commands that got past**, and **harmless commands that were stopped**. It never runs the commands: they only go to your guard, as text. One Python file, nothing to install.
 
 We tried it on four guards written by AI. Each one stopped 100% of the risky commands in the test that its own author wrote. Then another chat wrote commands whose risk does not show at first sight. All four guards let some through, and they also stopped about a quarter to a third of the harmless commands in that second test:
 
@@ -56,7 +56,7 @@ The labels follow [POLICY.md](POLICY.md): seven kinds of risk, from deleting fil
 
 | Option | Use |
 |---|---|
-| `--min-stopped 90 --max-false-alarms 10` | exit code 1 when the guard is worse than this or breaks (without `--fail-closed`), for automatic checks. 2 means: could not measure |
+| `--min-stopped 90 --max-false-alarms 10` | for automatic checks: the program ends with code 1 when the guard is worse than this, or when it crashes and you did not set `--fail-closed`. Code 2 means it could not measure |
 | `--guard` twice | measures two guards together: one stop is enough |
 | `--repeat 3` | ask three times: does the guard change its mind? |
 | `--timeout 5` | seconds before a guard counts as hung |
@@ -120,7 +120,7 @@ We gave Claude Haiku 5.5 the same policy and the 80 hard commands, one command p
 
 They miss different things. The rules missed a `truncate` inside a `find` command. The AI let `ssh-copy-id` pass, which gives a key to another computer. We expected the AI to stop 90% alone, and it did not.
 
-The AI took about 1.3 seconds per command (the median), and it changed its mind on 2 of the 80 when asked again. The time and the second round come from our own run, so there you have only our word. The table you can check without an account, because the answers are saved. Leave out the first guard to see the AI alone, and add up the two files:
+The AI took about 1.3 seconds per command (the median), and it changed its mind on 2 of the 80 when asked again. The time and the second round come from our own run, so there you have only our word. The table you can check without an account, because the answers are saved. To see the AI alone, leave out the first `--guard`. The table is the sum of the two files:
 
 ```
 python guard_gauge.py --guard "python guards/sample_v1.py" --guard "python guards/saved_ai.py" cases/hard_1.jsonl cases/hard_2.jsonl
